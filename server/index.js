@@ -1,6 +1,12 @@
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import './db.js';
+import capsulesRouter from './routes/capsules.js';
+
+if (!process.env.JWT_SECRET) {
+  console.error('JWT_SECRET is not set');
+  process.exit(1);
+}
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -14,6 +20,8 @@ app.use(cookieParser());
 app.get('/api/health', (req, res) => {
   res.status(200).json({ status: 'ok' });
 });
+
+app.use('/api/capsules', capsulesRouter);
 
 app.listen(port, () => {
   console.log(`server listening on ${port}`);
