@@ -58,6 +58,11 @@ before(async () => {
       ...process.env,
       PORT: String(port),
       JWT_SECRET: secret,
+      NODE_ENV: 'development',
+      GITHUB_CLIENT_ID: 'test-client-id',
+      GITHUB_CLIENT_SECRET: 'test-client-secret',
+      GITHUB_CALLBACK_URL: 'http://localhost:3000/api/auth/github/callback',
+      CLIENT_URL: 'http://localhost:5173',
       DATABASE_PATH: join(tempDir, 'test.sqlite'),
     },
     stdio: 'ignore',
@@ -116,6 +121,68 @@ describe('authentication', () => {
     assert.equal((await call('POST', '', null, valid)).status, 401);
     assert.equal((await call('PUT', '/1', null, valid)).status, 401);
     assert.equal((await call('DELETE', '/1')).status, 401);
+  });
+});
+
+describe('auth routes', () => {
+  const get = (path, cookie) =>
+    fetch(`${base}/api/auth${path}`, {
+      redirect: 'manual',
+      headers: cookie ? { Cookie: cookie } : {},
+    });
+
+  it('GET /me returns 401 without a cookie', async () => {
+    assert.equal((await get('/me')).status, 401);
+  });
+
+  it('GET /me returns the user from a valid token', async () => {
+    const token = jwt.sign({ id: '123', login: 'octo', avatar_url: 'http://a/b.png' }, secret);
+    const res = await get('/me', `token=${token}`);
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { id: '123', login: 'octo', avatar_url: 'http://a/b.png' });
+  });
+
+  it('GET /github redirects to github with a state and sets the state cookie', async () => {
+    const res = await get('/github');
+    assert.equal(res.status, 302);
+    const location = new URL(res.headers.get('location'));
+    assert.equal(location.origin + location.pathname, 'https://github.com/login/oauth/authorize');
+    assert.equal(location.searchParams.get('client_id'), 'test-client-id');
+    assert.equal(
+      location.searchParams.get('redirect_uri'),
+      'http://localhost:3000/api/auth/github/callback'
+    );
+    const state = location.searchParams.get('state');
+    assert.match(state, /^[0-9a-f]{32}$/);
+    const cookie = res.headers.getSetCookie().find((c) => c.startsWith('oauth_state='));
+    assert.ok(cookie.startsWith(`oauth_state=${state}`));
+    assert.match(cookie, /HttpOnly/);
+  });
+
+  it('callback without a code redirects to the failure page', async () => {
+    const res = await get('/github/callback');
+    assert.equal(res.status, 302);
+    assert.equal(res.headers.get('location'), 'http://localhost:5173/?error=auth_failed');
+  });
+
+  it('callback with a mismatched state is rejected and sets no token', async () => {
+    const res = await get('/github/callback?code=abc&state=wrong', 'oauth_state=right');
+    assert.equal(res.status, 302);
+    assert.equal(res.headers.get('location'), 'http://localhost:5173/?error=auth_failed');
+    assert.ok(!res.headers.getSetCookie().some((c) => c.startsWith('token=')));
+  });
+
+  it('callback with no saved state cookie is rejected', async () => {
+    const res = await get('/github/callback?code=abc&state=anything');
+    assert.equal(res.headers.get('location'), 'http://localhost:5173/?error=auth_failed');
+  });
+
+  it('POST /logout clears the token cookie', async () => {
+    const res = await fetch(`${base}/api/auth/logout`, { method: 'POST' });
+    assert.equal(res.status, 204);
+    const cookie = res.headers.getSetCookie().find((c) => c.startsWith('token='));
+    assert.match(cookie, /^token=;/);
+    assert.match(cookie, /Expires=Thu, 01 Jan 1970/);
   });
 });
 

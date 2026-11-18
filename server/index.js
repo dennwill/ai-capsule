@@ -1,6 +1,7 @@
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import './db.js';
+import authRouter from './routes/auth.js';
 import capsulesRouter from './routes/capsules.js';
 
 if (!process.env.JWT_SECRET) {
@@ -21,6 +22,7 @@ app.get('/api/health', (req, res) => {
   res.status(200).json({ status: 'ok' });
 });
 
+app.use('/api/auth', authRouter);
 app.use('/api/capsules', capsulesRouter);
 
 app.use((err, req, res, next) => {
