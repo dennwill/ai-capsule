@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import './db.js';
@@ -9,6 +11,7 @@ if (!process.env.JWT_SECRET) {
   process.exit(1);
 }
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const port = process.env.PORT || 3000;
 
@@ -24,6 +27,16 @@ app.get('/api/health', (req, res) => {
 
 app.use('/api/auth', authRouter);
 app.use('/api/capsules', capsulesRouter);
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: 'Not found' });
+});
+
+const clientDist = path.join(__dirname, '..', 'client', 'dist');
+app.use(express.static(clientDist));
+// react router handles /login and /dashboard client side, so any other get has to return index.html
+app.get('/{*splat}', (req, res) => {
+  res.sendFile(path.join(clientDist, 'index.html'));
+});
 
 app.use((err, req, res, next) => {
   if (err.type === 'entity.parse.failed') {
